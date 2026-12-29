@@ -90,6 +90,10 @@ function isTotpCandidate(input) {
     return true;
   }
 
+  if ((input.name.toLowerCase() == "twofactor_token") && (input.inputMode == "numeric")) {  // cloudflare
+    return true;
+  }
+
   if (input.name.toLowerCase() === "pin") {  // linkedIn
     return true;
   }
@@ -102,6 +106,9 @@ function isTotpCandidate(input) {
     return true;
   }
 
+  if ((input.name.toLowerCase() === "tc") && (input.maxLength == 6)) { // salesforce
+    return true;
+  }
   if (input.hasAttribute('data-test-id')) {  // hubspot
     const value = input.getAttribute('data-test-id');
     if (value === 'two-factor-code-input') {
@@ -473,6 +480,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   consoleLog(sender.tab ?
     "from a content script:" + sender.tab.url :
     "from the extension");
+
+  if ((message.id === "passkey-create-response") || (message.id === "passkey-get-response")) {
+    consoleLog("autofill: ignored");
+    return;
+  }
+
   if (message.id === "loginRequest") {
     initFillCredentials();
 
@@ -499,6 +512,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (inputCount === 0) {
       consoleLog('no inputs found');
       sendResponse("no inputs found");
+      return;
+    }
+
+    const inIframe = window !== window.top;
+    if (inIframe && (document.documentElement.clientWidth === 0 || document.documentElement.clientHeight === 0)) {
+      consoleLog('size 0');
+      sendResponse("size 0");
       return;
     }
 

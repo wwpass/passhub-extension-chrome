@@ -1,8 +1,8 @@
 
-/*
-const windowClose = () => { consoleLog('xxx') };
-const consoleLog = console.log;
-*/
+
+// const windowClose = () => { consoleLog('xxx') };
+// const consoleLog = console.log;
+
 
 const consoleLog = () => { };
 const windowClose = window.close;
@@ -421,7 +421,9 @@ function renderFoundEntry(entryData, row) {
 
     const copyCcExp = document.createElement('div');
     const card = entryData.card;
-    copyCcExp.innerHTML = `<span>Copy Exp. Date ${card[5]}/${card[6].slice(-2)}</span>`;
+    const copyCcExpSpan = document.createElement('span');
+    copyCcExpSpan.textContent = `Copy Exp. Date ${card[5]}/${card[6].slice(-2)}`;
+    copyCcExp.append(copyCcExpSpan);
 
     copyCcExp.addEventListener('click', (ev) => {
       copyDivEntryClick(ev, 'cc-exp');
@@ -557,12 +559,18 @@ function renderFoundEntry(entryData, row) {
     const totpValue = document.createElement('div');
     totpValue.setAttribute("title", "Copy one-time code");
 
-    totpValue.innerHTML = `<code class="totp-value">${entryData.totp}
-            <div class="copied" >
-              <div>Copied &#10003;</div>
-            </div>
-          </code>`
-      ;
+    const totpCode = document.createElement('code');
+    totpCode.setAttribute('class', 'totp-value');
+    totpCode.appendChild(document.createTextNode(entryData.totp));
+
+    const copiedDiv = document.createElement('div');
+    copiedDiv.setAttribute('class', 'copied');
+    const copiedLabel = document.createElement('div');
+    copiedLabel.textContent = 'Copied \u2713';
+    copiedDiv.appendChild(copiedLabel);
+    totpCode.appendChild(copiedDiv);
+
+    totpValue.appendChild(totpCode);
 
     totpValue.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -817,19 +825,13 @@ function showPage(pageSelector) {
 // Populates and shows the passkey chooser page using the context the background
 // script stashed in chrome.storage.session (see passkey-chooser-context handling
 // in background.js), then shows it instead of the regular lookup flow.
-function showPasskeyChooserPage(context) {
-  // document.body.classList.add('passkey-view');
-  /*
-    document.querySelector('#address').style.display = 'none';
-    document.querySelector('#credit-card').style.display = 'none';
-    document.querySelector('#password-icon').style.display = 'none';
-  */
 
-  // setServerName();
+function showPasskeyChooserPage(message) {
 
-  consoleLog('showPasskeyChooserPage got', context);
+  console.log('showPasskeyChooserPage got', message);
 
 
+  const context = message.data;
   const mode = context.mode;
   const publicKey = context.options.publicKey || {};
   consoleLog('showPasskeyChooserPage publicKey', publicKey);
@@ -879,6 +881,14 @@ function showPasskeyChooserPage(context) {
   document.querySelector('#passkey-passhub').addEventListener('click', () => choose('passhub'));
   document.querySelector('#passkey-system').addEventListener('click', () => choose('system'));
   document.querySelector('#passkey-cancel').addEventListener('click', () => choose('cancel'));
+
+  if (message.server) {
+    try {
+      setServerName(new URL(message.server).hostname);
+    } catch (err) {
+      consoleLog(err);
+    }
+  }
 
   showPage(".passkey-page");
 }
@@ -952,6 +962,13 @@ function showPasskeySelectPage(context) {
     showPage('.passkey-select-page');
     return;
   }
+
+  if (context.candidates.length == 0) {
+    document.querySelector('.passkey-select-page .passkey-heading').textContent =
+      'No suitable passkey found';
+    document.querySelector('#passkey-select-cancel').innerText = "Close";
+  }
+
   for (const c of context.candidates || []) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -974,6 +991,21 @@ function showPasskeySelectPage(context) {
   }
   document.querySelector('#passkey-select-cancel').onclick = () => windowClose(); // disconnect = cancel
   showPage('.passkey-select-page');
+}
+
+// PassHub reported an error. Background holds the answer to the page until this popup
+// closes, which it learns from the port's disconnect.
+let passkeyErrorPort = null;
+
+function showPasskeyErrorPage(context) {
+  if (!passkeyErrorPort) {
+    passkeyErrorPort = chrome.runtime.connect({ name: 'passkey-error' });
+    // messages keep the background service worker, which holds the answer, alive
+    setInterval(() => passkeyErrorPort.postMessage({ id: 'keep-alive' }), 20000);
+  }
+  document.querySelector('#passkey-error-text').textContent = context.error;
+  document.querySelector('#passkey-error-close').onclick = () => window.close();
+  showPage('.passkey-error-page');
 }
 
 function activatePassHubDocTab() {
@@ -1035,6 +1067,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return;
   }
 
+  if (request.id === "passkey-error") {
+    sendResponse({ response: 'Bye' });
+    showPasskeyErrorPage(request.context);
+    return;
+  }
+
   if (request.id === "not connected") {
     sendResponse({ response: 'Bye' })
     notConnected();
@@ -1049,8 +1087,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 // If background.js stashed a passkey chooser context (see "passkey-chooser-context"
 // in background.js), show the passkey page instead of running the regular lookup flow.
-chrome.storage.session.get(['passkeyChooserContext', 'passkeySelectContext'])
-  .then(({ passkeyChooserContext, passkeySelectContext }) => {
+chrome.storage.session.get(['passkeyChooserContext', 'passkeySelectContext', 'passkeyErrorContext'])
+  .then(({ passkeyChooserContext, passkeySelectContext, passkeyErrorContext }) => {
+    if (passkeyErrorContext) {
+      chrome.storage.session.remove('passkeyErrorContext');
+      showPasskeyErrorPage(passkeyErrorContext);
+      return;
+    }
     if (passkeySelectContext) {
       chrome.storage.session.remove('passkeySelectContext');
       showPasskeySelectPage(passkeySelectContext);

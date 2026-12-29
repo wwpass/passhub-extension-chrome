@@ -2,6 +2,7 @@
 
 
 // const consoleLog = console.log;
+
 const consoleLog = () => { };
 
 
@@ -9,7 +10,7 @@ const consoleLog = () => { };
 // extension's base URL to the MAIN-world passkey interceptor (passkeyInterceptor.js)
 // via the shared DOM, since MAIN-world scripts has no chrome.* API access.
 
-// Receives the passkey options and page URL from showPasskeyChooser (MAIN world).
+// Receives the passkey options and origin (window.locatin.origin) from showPasskeyChooser (MAIN world).
 window.addEventListener('message', async (event) => {
 
   if (event.source !== window) return;
@@ -17,14 +18,13 @@ window.addEventListener('message', async (event) => {
 
   consoleLog('bridge got message', event.data);
 
-  //  const { requestId, mode, passkey, url } = event.data;
   try {
     let response = await chrome.runtime.sendMessage({
       id: 'passkey-chooser-context',
       data: event.data
     });
-    consoleLog('29 response is');
-    consoleLog(response);
+
+    consoleLog('29 response is', response);
   } catch (error) {
     consoleLog('PassHub relay: chooser context not delivered', error);
   }
