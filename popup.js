@@ -966,6 +966,7 @@ function showPasskeySelectPage(context) {
   if (context.candidates.length == 0) {
     document.querySelector('.passkey-select-page .passkey-heading').textContent =
       'No suitable passkey found';
+    document.querySelector('#passkey-select-cancel').innerText = "Close";
   }
 
   for (const c of context.candidates || []) {

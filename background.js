@@ -15,6 +15,10 @@ function resolveSelect(answer) {
   try { respond(answer); } catch (err) { consoleLog(err); }
 }
 
+// requestId of the request whose "No suitable passkey found" page was shown in the popup:
+// the user already knows, so the error PassHub answers with goes to the page without a popup
+let noPasskeyRequestId = null;
+
 let deferredMsg = null;
 
 // PassHub answers carrying an error, held back until the popup showing it closes
@@ -63,7 +67,6 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
     return;
   }
 
-
   if (request.id == 'clear to send') {
     if (!deferredMsg) {
       consoleLog('error deferredMsg absent');  // happens from time to time... 
@@ -74,7 +77,6 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
     return;
   }
 
-
   if (request.id == 'passkey-choose') {
     // PassHub found several passkeys for the site: let the user pick one in the popup.
     // The answer ({index} or {cancelled}) is sent back as the response to this very message.
@@ -82,6 +84,7 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
       pendingSelect({ cancelled: true });
     }
     pendingSelect = sendResponse;
+    noPasskeyRequestId = (!request.tree && request.candidates?.length === 0) ? (request.requestId || requestId) : null;
     const context = { rpId: request.rpId, title: request.title, tree: request.tree, candidates: request.candidates };
     chrome.storage.session.set({ passkeySelectContext: context })
       .then(() => chrome.runtime.sendMessage({ id: 'passkey-select-list', context })
@@ -95,9 +98,13 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
   }
 
   if (request.id == 'passkey-create-response' || request.id == 'passkey-get-response') {
-    if (typeof request.error === 'string' && request.error) {
+    const answeredId = request.requestId || requestId;
+    const alreadyReported = noPasskeyRequestId !== null && noPasskeyRequestId === answeredId;
+    if (alreadyReported) noPasskeyRequestId = null;
+
+    if (typeof request.error === 'string' && request.error && !alreadyReported) {
       // remember whom to answer now: another chooser may open before the popup closes
-      showPasskeyError({ ...request, requestId: request.requestId || requestId });
+      showPasskeyError({ ...request, requestId: answeredId });
     } else {
       sendToPasskeyInterceptor(request);
     }
