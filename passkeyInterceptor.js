@@ -12,16 +12,13 @@
 
   navigator.credentials.create = async function (options) {
     consoleLog('PassHub: Intercepted credentials.create', options);
+    consoleLog('Interceptor create() arg ', options);
 
     if (!options || !options.publicKey) {
       return originalCreate(options);
     }
 
-    consoleLog('Interceptor create() arg ', options);
-
     const publicKey = options.publicKey;
-    const siteName = publicKey.rp?.name || publicKey.rp?.id || window.location.hostname;
-    const userName = publicKey.user?.name || '';
 
     // JSON/clone-safe copy for PassHub: no AbortSignal, binary fields -> base64url.
     // `options` itself stays untouched so originalCreate(options) still works.
@@ -48,7 +45,7 @@
       }
     };
 
-    const response = await showPasskeyChooser('create', siteName, userName, serializedOptions);
+    const response = await showPasskeyChooser('create', serializedOptions);
     if (response?.id === 'passkey-create-response' && !response.response) {
       throw new DOMException(`PassHub: ${response.error || 'passkey creation failed'}`, response.errorName || 'NotAllowedError');
     }
@@ -152,7 +149,6 @@
 
     consoleLog('Interceptor get() arg ', options);
     const publicKey = options.publicKey;
-    const siteName = publicKey.rpId || window.location.hostname;
 
     // JSON-safe copy for PassHub (binary fields -> base64url); `options` stays intact for originalGet
     const serializedOptions = {
@@ -168,7 +164,7 @@
       }
     };
 
-    const choice = await showPasskeyChooser('get', siteName, '', serializedOptions);
+    const choice = await showPasskeyChooser('get', serializedOptions);
 
     if (choice === 'system') {
       return originalGet(options);
@@ -239,7 +235,7 @@
   * Returns Promise<'passhub' | 'system' | 'cancel' | 'dismissed'>;
   * 'dismissed' = popup closed without using any of its buttons.
    */
-  function showPasskeyChooser(mode, siteName, userName, options) {
+  function showPasskeyChooser(mode, options) {
 
     return new Promise((resolve) => {
 
@@ -318,6 +314,8 @@
     return Uint8Array.fromBase64(base64string, { alphabet: "base64url" }).buffer;
   }
 
+  /* PRF-related stuff */
+
   /*
    * WebAuthn extensions forwarded to PassHub. Only prf is serialized: its BufferSource inputs
    * become base64url strings (evalByCredential keys already are base64url credential ids).
@@ -346,14 +344,6 @@
     return { prf: serializedPrf };
   }
 
-  // BufferSource (ArrayBuffer or a view) -> bytes of the view only
-  function toArrayBuffer(source) {
-    if (ArrayBuffer.isView(source)) {
-      return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
-    }
-    return source;
-  }
-
   // clientExtensionResults as getClientExtensionResults() returns them: prf.results as ArrayBuffers
   function decodeExtensionResults(results) {
     const decoded = { ...results };
@@ -368,6 +358,17 @@
     }
     return decoded;
   }
+
+  /* end of PRF-related stuff */
+
+  // BufferSource (ArrayBuffer or a view) -> bytes of the view only
+  function toArrayBuffer(source) {
+    if (ArrayBuffer.isView(source)) {
+      return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
+    }
+    return source;
+  }
+
 
 
   // attestationObject is a CBOR map {fmt, attStmt, authData}. Returns the authData bytes, the
